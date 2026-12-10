@@ -1,0 +1,14 @@
+const express = require('express');
+const cors = require('cors');
+
+const accessRoutes = require('./routes/access.routes');
+const rfidRoutes = require('./routes/rfid.routes');
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+app.use('/api/access', accessRoutes);
+app.use('/api/rfid', rfidRoutes);
+
+module.exports = app;
