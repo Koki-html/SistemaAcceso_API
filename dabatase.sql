@@ -17,8 +17,7 @@ USE sistema_acceso;
 CREATE TABLE departamentos (
     id_departamento INT AUTO_INCREMENT PRIMARY KEY,
     numero VARCHAR(20) NOT NULL,
-    torre VARCHAR(50),
-    otros_datos JSON
+    torre VARCHAR(50)
 );
 
 
@@ -84,6 +83,7 @@ CREATE TABLE sensores (
 -- TABLA: EVENTOS_ACCESO
 -- ==========================================
 
+-- Registra accesos y solicitudes manuales; PENDIENTE indica que Arduino aún debe procesarlas.
 CREATE TABLE eventos_acceso (
     id_evento BIGINT AUTO_INCREMENT PRIMARY KEY,
 
@@ -100,7 +100,8 @@ CREATE TABLE eventos_acceso (
 
     resultado ENUM(
         'PERMITIDO',
-        'DENEGADO'
+        'DENEGADO',
+        'PENDIENTE'
     ) NOT NULL,
 
     CONSTRAINT fk_evento_sensor
@@ -139,14 +140,9 @@ SHOW TABLES;
 INSERT INTO departamentos (
     numero,
     torre,
-    otros_datos
 ) VALUES (
     '101',
-    'Torre A',
-    JSON_OBJECT(
-        'condominio', 'Condominio de Prueba',
-        'piso', 1
-    )
+    'Torre A'
 );
 
 SET @departamento = LAST_INSERT_ID();

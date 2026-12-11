@@ -1,8 +1,8 @@
 
 const db = require('../config/database');
 
-// 1. Verificar si una tarjeta está autorizada
-exports.verifyCard = async (uid) => {
+// Busca el UID de una tarjeta y determina si su sensor está activo.
+exports.verifySensorCredential = async (uid) => {
 
     const [rows] = await db.execute(
         `SELECT
@@ -37,8 +37,8 @@ exports.verifyCard = async (uid) => {
 };
 
 
-// 2. Registrar un intento de acceso
-exports.logAccess = async (uid, authorized) => {
+// Guarda el resultado de un intento RFID asociado al UID recibido.
+exports.recordAccessAttempt = async (uid, authorized) => {
 
     const [rows] = await db.execute(
         `SELECT id_sensor
@@ -69,4 +69,113 @@ exports.logAccess = async (uid, authorized) => {
     return {
         message: 'Intento de acceso registrado'
     };
+};
+
+// Crea una solicitud manual pendiente si el usuario y uno de sus sensores están activos.
+exports.registerManualAccessAttempt = async (user_ID, tipo_evento) => {
+    const [rows] = await db.execute(
+        `SELECT s.id_sensor
+        FROM usuarios AS u
+        INNER JOIN sensores AS s
+            ON s.id_usuario = u.id_usuario
+        WHERE u.id_usuario = ?
+            AND u.estado = 'ACTIVO'
+            AND s.estado = 'ACTIVO'
+        ORDER BY s.id_sensor
+        LIMIT 1`,
+        [user_ID]
+    );
+
+    if (rows.length === 0) {
+        return {
+            message: 'Usuario o sensor no encontrado o inactivo',
+            success: false
+        };
+    }
+
+    const sensor_id = rows[0].id_sensor;
+    const [result] = await db.execute(
+        `INSERT INTO eventos_acceso
+         (id_sensor, tipo_evento, resultado)
+         VALUES (?, ?, ?)`,
+        [sensor_id, tipo_evento, 'PENDIENTE']
+    );
+
+    return {
+        message: 'Solicitud manual registrada',
+        success: true,
+        event_id: result.insertId
+    };
+};
+
+// Obtiene la solicitud manual pendiente más antigua para que Arduino la procese.
+exports.findPendingManualAccessEvent = async () => {
+    const [rows] = await db.execute(
+        `SELECT
+            id_evento,
+            tipo_evento,
+            resultado
+        FROM eventos_acceso
+        WHERE resultado = 'PENDIENTE'
+            AND tipo_evento IN ('APERTURA_MANUAL', 'CIERRE_MANUAL')
+        ORDER BY fecha_hora ASC, id_evento ASC
+        LIMIT 1`
+    );
+
+    if (rows.length === 0) {
+        return {
+            message: 'No hay eventos pendientes para este sensor',
+            success: true,
+            pendiente: false,
+            event: null
+        };
+    }
+
+    return {
+        message: 'Evento pendiente encontrado',
+        success: true,
+        pendiente: true,
+        event: rows[0]
+    };
+};
+
+// Cambia una solicitud pendiente a permitida o denegada; no altera eventos ya finalizados.
+exports.updateAccessEventStatus = async (event_id, resultado) => {
+    const [result] = await db.execute(
+        `UPDATE eventos_acceso
+         SET resultado = ?
+         WHERE id_evento = ?
+            AND resultado = 'PENDIENTE'`,
+        [resultado, event_id]
+    );
+
+    return {
+        success: result.affectedRows > 0,
+        message: result.affectedRows > 0
+            ? 'Estado del evento actualizado'
+            : 'No se encontró un evento pendiente con ese ID'
+    };
+};
+
+// Devuelve los 100 eventos más recientes, incluyendo el usuario asociado al sensor.
+exports.getAccessLogs = async () => {
+    const [rows] = await db.execute(
+        `SELECT
+            e.id_evento,
+            e.id_sensor,
+            s.id_usuario AS user_ID,
+            u.nombre AS usuario,
+            e.tipo_evento,
+            e.fecha_hora,
+            e.resultado
+         FROM eventos_acceso AS e
+         LEFT JOIN sensores AS s
+            ON s.id_sensor = e.id_sensor
+         LEFT JOIN usuarios AS u
+            ON u.id_usuario = s.id_usuario
+         ORDER BY e.fecha_hora DESC, e.id_evento DESC
+         LIMIT 100`
+    );
+
+    return rows;
 };

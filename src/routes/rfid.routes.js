@@ -7,5 +7,8 @@ router.get('/verifyPending', rfidController.verify);
 // POST /api/access/ROUTE
 router.post('/registerRFID', rfidController.Register);
 
+// Cambia el estado administrativo de un sensor enrolado.
+router.patch('/sensors/:sensor_id/status', rfidController.updateSensorStatus);
+
 
 module.exports = router;

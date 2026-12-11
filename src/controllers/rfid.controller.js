@@ -63,4 +63,48 @@ async function Register(req, res) {
     }
 }
 
-module.exports = { verify, Register };
+async function updateSensorStatus(req, res) {
+    const sensorId = Number(req.params.sensor_id);
+    const { estado } = req.body || {};
+    const allowedStates = ['ACTIVO', 'INACTIVO', 'PERDIDO', 'BLOQUEADO'];
+
+    if (!Number.isInteger(sensorId) || sensorId <= 0) {
+        return res.status(400).json({
+            message: 'sensor_id debe ser un entero positivo'
+        });
+    }
+
+    if (!allowedStates.includes(estado)) {
+        return res.status(400).json({
+            message: 'estado debe ser ACTIVO, INACTIVO, PERDIDO o BLOQUEADO'
+        });
+    }
+
+    try {
+        const result = await rfidService.updateSensorStatus(sensorId, estado);
+
+        if (!result) {
+            return res.status(404).json({
+                message: 'No se encontró el sensor'
+            });
+        }
+
+        if (result.pending) {
+            return res.status(409).json({
+                message: 'El sensor debe completar su enrolamiento antes de cambiar de estado'
+            });
+        }
+
+        return res.status(200).json({
+            message: 'Estado del sensor actualizado',
+            data: result
+        });
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({
+            message: 'Error al actualizar el estado del sensor'
+        });
+    }
+}
+
+module.exports = { verify, Register, updateSensorStatus };

@@ -1,2 +1,73 @@
+# Dependencias instaladas localmente; se restauran con npm ci.
 node_modules/
+
+# Variables de entorno y credenciales locales; conserva plantillas sin secretos.
 .env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
+# Archivos de entornos virtuales y cache de Python.
+venv/
+env/
+ENV/
+.venv/
+.virtualenv/
+__pycache__/
+*.py[cod]
+
+# Archivos temporales, respaldos de editores y temporales de oficina.
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+.#*
+~$*
+tmp/
+temp/
+
+# Registros, trazas y archivos de depuracion de gestores de paquetes.
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# Salidas generadas, cobertura y caches de compilacion.
+dist/
+build/
+coverage/
+.nyc_output/
+.cache/
+.parcel-cache/
+*.tsbuildinfo
+
+# Archivos locales del sistema operativo.
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Configuracion local del editor; permite versionar archivos compartibles si se agregan.
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+.idea/
+*.code-workspace
+
+# Bases de datos y respaldos locales; conserva los scripts SQL fuente.
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.backup
+*.sql.gz
