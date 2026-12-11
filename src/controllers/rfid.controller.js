@@ -19,6 +19,47 @@ async function listSensors(req, res) {
     }
 }
 
+async function createPendingSensor(req, res) {
+    const body = req.body || {};
+    const userId = Number(body.id_usuario);
+    const type = body.tipo;
+
+    if (
+        Object.keys(body).some((field) => !['id_usuario', 'tipo'].includes(field)) ||
+        !Number.isSafeInteger(userId) ||
+        userId <= 0 ||
+        !['LLAVERO', 'TARJETA'].includes(type)
+    ) {
+        return res.status(400).json({
+            message: 'id_usuario válido y tipo LLAVERO o TARJETA son requeridos'
+        });
+    }
+
+    try {
+        const sensor = await rfidService.createPendingSensorForUser({
+            userId,
+            departmentId: req.user.id_departamento,
+            type
+        });
+
+        if (!sensor) {
+            return res.status(404).json({
+                message: 'No se encontró un usuario activo en tu departamento'
+            });
+        }
+
+        return res.status(201).json({
+            message: 'Enrolamiento pendiente; presenta la tarjeta al lector',
+            data: sensor
+        });
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({
+            message: 'Error al iniciar el enrolamiento RFID'
+        });
+    }
+}
+
 async function verify(req, res) {
     try {
         const result = await rfidService.verifyPendingRegistration();
@@ -116,7 +157,11 @@ async function updateSensorStatus(req, res) {
     }
 
     try {
-        const result = await rfidService.updateSensorStatus(sensorId, estado);
+        const result = await rfidService.updateSensorStatus(
+            sensorId,
+            estado,
+            req.user.id_departamento
+        );
 
         if (!result) {
             return res.status(404).json({
@@ -142,4 +187,67 @@ async function updateSensorStatus(req, res) {
     }
 }
 
-module.exports = { listSensors, verify, Register, updateSensorStatus };
+async function reassignSensorOwner(req, res) {
+    const sensorId = Number(req.params.sensor_id);
+    const body = req.body || {};
+    const userId = Number(body.id_usuario);
+
+    if (
+        !Number.isSafeInteger(sensorId) ||
+        sensorId <= 0 ||
+        Object.keys(body).length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(body, 'id_usuario') ||
+        !Number.isSafeInteger(userId) ||
+        userId <= 0
+    ) {
+        return res.status(400).json({
+            message: 'sensor_id e id_usuario deben ser enteros positivos'
+        });
+    }
+
+    try {
+        const result = await rfidService.reassignSensorOwner(
+            sensorId,
+            userId,
+            req.user.id_departamento,
+            req.user.id_usuario
+        );
+
+        if (!result) {
+            return res.status(404).json({
+                message: 'No se encontró el sensor'
+            });
+        }
+
+        if (result.pending) {
+            return res.status(409).json({
+                message: 'El sensor debe completar su enrolamiento antes de reasignarlo'
+            });
+        }
+
+        if (result.invalidUser) {
+            return res.status(404).json({
+                message: 'No se encontró un operador activo o tu cuenta administradora'
+            });
+        }
+
+        return res.status(200).json({
+            message: 'Tarjeta reasignada correctamente',
+            data: result
+        });
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({
+            message: 'Error al reasignar la tarjeta'
+        });
+    }
+}
+
+module.exports = {
+    listSensors,
+    createPendingSensor,
+    verify,
+    Register,
+    updateSensorStatus,
+    reassignSensorOwner
+};

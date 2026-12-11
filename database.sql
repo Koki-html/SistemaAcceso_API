@@ -92,10 +92,13 @@ CREATE TABLE sensores (
 -- ==========================================
 
 -- Registra accesos y solicitudes manuales; PENDIENTE indica que Arduino aún debe procesarlas.
+-- id_usuario y usuario_nombre conservan la identidad de quien originó el evento.
 CREATE TABLE eventos_acceso (
     id_evento BIGINT AUTO_INCREMENT PRIMARY KEY,
 
     id_sensor INT NULL,
+    id_usuario INT NULL,
+    usuario_nombre VARCHAR(100) NULL,
 
     tipo_evento ENUM(
         'ACCESO_VALIDO',
@@ -250,39 +253,6 @@ INSERT INTO sensores (
 
 SET @sensor_activo = LAST_INSERT_ID();
 
-INSERT INTO sensores (
-    id_usuario,
-    estado,
-    id_departamento,
-    tipo,
-    fecha_alta
-) VALUES (
-    @usuario_operador,
-    'ACTIVO',
-    @departamento,
-    'LLAVERO',
-    NOW()
-);
-
-SET @sensor_operador = LAST_INSERT_ID();
-
-INSERT INTO sensores (
-    id_usuario,
-    estado,
-    id_departamento,
-    tipo,
-    fecha_alta
-) VALUES (
-    @usuario_bloqueado,
-    'PENDIENTE',
-    @departamento,
-    'LLAVERO',
-    NOW()
-);
-
-SET @sensor_bloqueado = LAST_INSERT_ID();
-
-
 -- ==========================================
 -- 4. REGISTRAR EVENTOS DE ACCESO
 -- ==========================================
@@ -291,11 +261,15 @@ SET @sensor_bloqueado = LAST_INSERT_ID();
 
 INSERT INTO eventos_acceso (
     id_sensor,
+    id_usuario,
+    usuario_nombre,
     tipo_evento,
     fecha_hora,
     resultado
 ) VALUES (
     @sensor_activo,
+    @usuario_activo,
+    'Administrador de prueba',
     'ACCESO_VALIDO',
     NOW(),
     'PERMITIDO'
@@ -306,11 +280,15 @@ INSERT INTO eventos_acceso (
 
 INSERT INTO eventos_acceso (
     id_sensor,
+    id_usuario,
+    usuario_nombre,
     tipo_evento,
     fecha_hora,
     resultado
 ) VALUES (
     @sensor_bloqueado,
+    @usuario_bloqueado,
+    'Usuario Bloqueado',
     'ACCESO_RECHAZADO',
     NOW(),
     'DENEGADO'

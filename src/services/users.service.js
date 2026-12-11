@@ -120,6 +120,144 @@ exports.updateUser = async (userId, changes) => {
     return rows[0] || null;
 };
 
+exports.updateUserStatus = async (userId, departmentId, estado) => {
+    await db.execute(
+        `UPDATE usuarios
+         SET estado = ?
+         WHERE id_usuario = ?
+            AND id_departamento = ?
+            AND cargo = 0`,
+        [estado, userId, departmentId]
+    );
+
+    const [rows] = await db.execute(
+        `SELECT ${publicUserFields}
+         FROM usuarios
+         WHERE id_usuario = ?
+            AND id_departamento = ?
+         LIMIT 1`,
+        [userId, departmentId]
+    );
+
+    if (rows.length === 0) {
+        return null;
+    }
+
+    return Number(rows[0].cargo) === 1
+        ? { protectedAdmin: true }
+        : rows[0];
+};
+
+exports.updateDepartmentResident = async (userId, departmentId, changes) => {
+    const assignments = [];
+    const values = [];
+
+    if (Object.prototype.hasOwnProperty.call(changes, 'nombre')) {
+        assignments.push('nombre = ?');
+        values.push(changes.nombre);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(changes, 'email')) {
+        assignments.push('email = ?');
+        values.push(changes.email);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(changes, 'password')) {
+        assignments.push('password_hash = ?');
+        values.push(await bcrypt.hash(changes.password, 12));
+    }
+
+    if (assignments.length === 0) {
+        return null;
+    }
+
+    await db.execute(
+        `UPDATE usuarios
+         SET ${assignments.join(', ')}
+         WHERE id_usuario = ?
+            AND id_departamento = ?
+            AND cargo = 0`,
+        [...values, userId, departmentId]
+    );
+
+    const [rows] = await db.execute(
+        `SELECT ${publicUserFields}
+         FROM usuarios
+         WHERE id_usuario = ?
+            AND id_departamento = ?
+            AND cargo = 0
+         LIMIT 1`,
+        [userId, departmentId]
+    );
+
+    return rows[0] || null;
+};
+
+exports.deactivateDepartmentResident = async (userId, departmentId) => {
+    const connection = await db.getConnection();
+    let transactionStarted = false;
+
+    try {
+        await connection.beginTransaction();
+        transactionStarted = true;
+
+        const [users] = await connection.execute(
+            `SELECT id_usuario
+             FROM usuarios
+             WHERE id_usuario = ?
+                AND id_departamento = ?
+                AND cargo = 0
+             FOR UPDATE`,
+            [userId, departmentId]
+        );
+
+        if (users.length === 0) {
+            await connection.rollback();
+            transactionStarted = false;
+            return null;
+        }
+
+        await connection.execute(
+            `UPDATE usuarios
+             SET estado = 'INACTIVO'
+             WHERE id_usuario = ?
+                AND id_departamento = ?
+                AND cargo = 0`,
+            [userId, departmentId]
+        );
+
+        await connection.execute(
+            `UPDATE sensores
+             SET estado = 'INACTIVO'
+             WHERE id_usuario = ?
+                AND id_departamento = ?
+                AND estado IN ('ACTIVO', 'PENDIENTE')`,
+            [userId, departmentId]
+        );
+
+        const [rows] = await connection.execute(
+            `SELECT ${publicUserFields}
+             FROM usuarios
+             WHERE id_usuario = ?
+                AND id_departamento = ?
+                AND cargo = 0
+             LIMIT 1`,
+            [userId, departmentId]
+        );
+
+        await connection.commit();
+        transactionStarted = false;
+        return rows[0] || null;
+    } catch (error) {
+        if (transactionStarted) {
+            await connection.rollback();
+        }
+        throw error;
+    } finally {
+        connection.release();
+    }
+};
+
 exports.deactivateUser = async (userId) => {
     // Desactivar preserva las relaciones del usuario con sensores y eventos.
     await db.execute(

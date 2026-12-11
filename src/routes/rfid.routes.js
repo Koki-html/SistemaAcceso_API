@@ -11,6 +11,13 @@ router.get(
     rfidController.listSensors
 );
 
+router.post(
+    '/sensors/pending',
+    authenticate,
+    requirePermission('sensors:enroll'),
+    rfidController.createPendingSensor
+);
+
 // GET /api/rfid/verifyPending
 router.get('/verifyPending', requireDeviceApiKey, rfidController.verify);
 // POST /api/rfid/registerRFID
@@ -20,8 +27,15 @@ router.post('/registerRFID', requireDeviceApiKey, rfidController.Register);
 router.patch(
     '/sensors/:sensor_id/status',
     authenticate,
-    requirePermission('sensors:write'),
+    requirePermission('sensors:status'),
     rfidController.updateSensorStatus
+);
+
+router.patch(
+    '/sensors/:sensor_id/owner',
+    authenticate,
+    requirePermission('sensors:reassign'),
+    rfidController.reassignSensorOwner
 );
 
 

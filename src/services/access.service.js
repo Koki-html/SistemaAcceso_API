@@ -6,12 +6,15 @@ exports.verifySensorCredential = async (uid) => {
 
     const [rows] = await db.execute(
         `SELECT
-            id_sensor,
-            id_usuario,
-            id_departamento,
-            estado
-         FROM sensores
-         WHERE codigo_sensor = ?`,
+            s.id_sensor,
+            s.id_usuario,
+            s.id_departamento,
+            s.estado AS estado_sensor,
+            u.estado AS estado_usuario
+         FROM sensores AS s
+         LEFT JOIN usuarios AS u
+            ON u.id_usuario = s.id_usuario
+         WHERE s.codigo_sensor = ?`,
         [uid]
     );
 
@@ -24,13 +27,16 @@ exports.verifySensorCredential = async (uid) => {
     }
 
     const sensor = rows[0];
+    const authorized =
+        sensor.estado_sensor === 'ACTIVO' &&
+        sensor.estado_usuario === 'ACTIVO';
 
     return {
-        authorized: sensor.estado === 'ACTIVO',
+        authorized,
         sensor_id: sensor.id_sensor,
         user_id: sensor.id_usuario,
         department_id: sensor.id_departamento,
-        message: sensor.estado === 'ACTIVO'
+        message: authorized
             ? 'Acceso permitido'
             : 'Sensor no autorizado'
     };
@@ -39,18 +45,6 @@ exports.verifySensorCredential = async (uid) => {
 
 // Guarda el resultado de un intento RFID asociado al UID recibido.
 exports.recordAccessAttempt = async (uid, authorized) => {
-
-    const [rows] = await db.execute(
-        `SELECT id_sensor
-         FROM sensores
-         WHERE codigo_sensor = ?`,
-        [uid]
-    );
-
-    const sensor_id = rows.length > 0
-        ? rows[0].id_sensor
-        : null;
-
     const tipo_evento = authorized
         ? 'ACCESO_VALIDO'
         : 'ACCESO_RECHAZADO';
@@ -59,12 +53,30 @@ exports.recordAccessAttempt = async (uid, authorized) => {
         ? 'PERMITIDO'
         : 'DENEGADO';
 
-    await db.execute(
+    const [insertResult] = await db.execute(
         `INSERT INTO eventos_acceso
-         (id_sensor, tipo_evento, resultado)
-         VALUES (?, ?, ?)`,
-        [sensor_id, tipo_evento, resultado]
+            (id_sensor, id_usuario, usuario_nombre, tipo_evento, resultado)
+         SELECT
+            s.id_sensor,
+            s.id_usuario,
+            u.nombre,
+            ?,
+            ?
+         FROM sensores AS s
+         LEFT JOIN usuarios AS u
+            ON u.id_usuario = s.id_usuario
+         WHERE s.codigo_sensor = ?`,
+        [tipo_evento, resultado, uid]
     );
+
+    if (insertResult.affectedRows === 0) {
+        await db.execute(
+            `INSERT INTO eventos_acceso
+                (id_sensor, id_usuario, usuario_nombre, tipo_evento, resultado)
+             VALUES (NULL, NULL, NULL, ?, ?)`,
+            [tipo_evento, resultado]
+        );
+    }
 
     return {
         message: 'Intento de acceso registrado'
@@ -73,33 +85,32 @@ exports.recordAccessAttempt = async (uid, authorized) => {
 
 // Crea una solicitud manual pendiente si el usuario y uno de sus sensores están activos.
 exports.registerManualAccessAttempt = async (user_ID, tipo_evento) => {
-    const [rows] = await db.execute(
-        `SELECT s.id_sensor
-        FROM usuarios AS u
-        INNER JOIN sensores AS s
+    const [result] = await db.execute(
+        `INSERT INTO eventos_acceso
+            (id_sensor, id_usuario, usuario_nombre, tipo_evento, resultado)
+         SELECT
+            s.id_sensor,
+            u.id_usuario,
+            u.nombre,
+            ?,
+            'PENDIENTE'
+         FROM usuarios AS u
+         INNER JOIN sensores AS s
             ON s.id_usuario = u.id_usuario
-        WHERE u.id_usuario = ?
+         WHERE u.id_usuario = ?
             AND u.estado = 'ACTIVO'
             AND s.estado = 'ACTIVO'
-        ORDER BY s.id_sensor
-        LIMIT 1`,
-        [user_ID]
+         ORDER BY s.id_sensor
+         LIMIT 1`,
+        [tipo_evento, user_ID]
     );
 
-    if (rows.length === 0) {
+    if (result.affectedRows === 0) {
         return {
             message: 'Usuario o sensor no encontrado o inactivo',
             success: false
         };
     }
-
-    const sensor_id = rows[0].id_sensor;
-    const [result] = await db.execute(
-        `INSERT INTO eventos_acceso
-         (id_sensor, tipo_evento, resultado)
-         VALUES (?, ?, ?)`,
-        [sensor_id, tipo_evento, 'PENDIENTE']
-    );
 
     return {
         message: 'Solicitud manual registrada',
@@ -157,26 +168,20 @@ exports.updateAccessEventStatus = async (event_id, resultado) => {
     };
 };
 
-// Devuelve los 100 eventos más recientes, incluyendo el usuario asociado al sensor.
-exports.getAccessLogs = async (departmentId) => {
+// Devuelve los 100 eventos recientes con el usuario registrado al ocurrirlos.
+exports.getAccessLogs = async () => {
     const [rows] = await db.execute(
         `SELECT
             e.id_evento,
             e.id_sensor,
-            s.id_usuario AS user_ID,
-            u.nombre AS usuario,
+            e.id_usuario AS user_ID,
+            e.usuario_nombre AS usuario,
             e.tipo_evento,
             e.fecha_hora,
             e.resultado
          FROM eventos_acceso AS e
-         LEFT JOIN sensores AS s
-            ON s.id_sensor = e.id_sensor
-         LEFT JOIN usuarios AS u
-            ON u.id_usuario = s.id_usuario
-         WHERE s.id_departamento = ?
          ORDER BY e.fecha_hora DESC, e.id_evento DESC
-         LIMIT 100`,
-        [departmentId]
+         LIMIT 100`
     );
 
     return rows;

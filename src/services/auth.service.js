@@ -11,7 +11,13 @@ const permissionsByRole = Object.freeze({
         'barrier:read',
         'barrier:operate',
         'users:read',
-        'sensors:read'
+        'users:create',
+        'users:manage',
+        'users:status',
+        'sensors:read',
+        'sensors:enroll',
+        'sensors:status',
+        'sensors:reassign'
     ]
 });
 

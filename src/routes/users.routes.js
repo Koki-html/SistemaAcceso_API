@@ -10,6 +10,30 @@ router.get(
     requirePermission('users:read'),
     usersController.listUsers
 );
+router.patch(
+    '/:user_id/status',
+    authenticate,
+    requirePermission('users:status'),
+    usersController.updateUserStatus
+);
+router.post(
+    '/residents',
+    authenticate,
+    requirePermission('users:create'),
+    usersController.createDepartmentResident
+);
+router.patch(
+    '/residents/:user_id',
+    authenticate,
+    requirePermission('users:manage'),
+    usersController.updateDepartmentResident
+);
+router.delete(
+    '/residents/:user_id',
+    authenticate,
+    requirePermission('users:manage'),
+    usersController.deleteDepartmentResident
+);
 router.post(
     '/createUser',
     authenticate,

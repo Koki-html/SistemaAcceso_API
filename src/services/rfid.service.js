@@ -23,18 +23,46 @@ exports.findSensorsByDepartment = async (departmentId) => {
     return rows;
 };
 
+exports.createPendingSensorForUser = async ({ userId, departmentId, type }) => {
+    const [result] = await db.execute(
+        `INSERT INTO sensores
+            (id_usuario, estado, id_departamento, tipo, fecha_alta)
+         SELECT u.id_usuario, 'PENDIENTE', u.id_departamento, ?, CURRENT_TIMESTAMP
+         FROM usuarios AS u
+         WHERE u.id_usuario = ?
+            AND u.id_departamento = ?
+            AND u.estado = 'ACTIVO'`,
+        [type, userId, departmentId]
+    );
+
+    if (result.affectedRows === 0) {
+        return null;
+    }
+
+    return {
+        id_sensor: result.insertId,
+        id_usuario: userId,
+        id_departamento: departmentId,
+        estado: 'PENDIENTE',
+        tipo: type
+    };
+};
+
 // 1. Verificar si una credencial esta pendiente de registro
 exports.verifyPendingRegistration = async () => {
 
     const [rows] = await db.execute(
         `SELECT
-            id_sensor,
-            id_usuario,
-            estado
-         FROM sensores
-         WHERE estado = ?
-         order by fecha_alta ASC
-         limit 1`,
+            s.id_sensor,
+            s.id_usuario,
+            s.estado
+         FROM sensores AS s
+         INNER JOIN usuarios AS u
+            ON u.id_usuario = s.id_usuario
+            AND u.estado = 'ACTIVO'
+         WHERE s.estado = ?
+         ORDER BY s.fecha_alta ASC
+         LIMIT 1`,
         ['PENDIENTE']
     );
     return rows[0] || null;
@@ -47,6 +75,7 @@ exports.registerNewCredential = async (uid, id_sensor, id_usuario) => {
          INNER JOIN usuarios AS u
             ON u.id_usuario = ?
             AND u.id_departamento = s.id_departamento
+            AND u.estado = 'ACTIVO'
          SET s.codigo_sensor = ?, s.estado = ?, s.id_usuario = u.id_usuario
          WHERE s.id_sensor = ? AND s.estado = ?`,
         [id_usuario, uid, 'ACTIVO', id_sensor, 'PENDIENTE']
@@ -54,7 +83,7 @@ exports.registerNewCredential = async (uid, id_sensor, id_usuario) => {
     return result;
 };
 
-exports.updateSensorStatus = async (sensorId, estado) => {
+exports.updateSensorStatus = async (sensorId, estado, departmentId) => {
     const connection = await db.getConnection();
     let transactionStarted = false;
 
@@ -66,8 +95,9 @@ exports.updateSensorStatus = async (sensorId, estado) => {
             `SELECT id_sensor, codigo_sensor, estado
              FROM sensores
              WHERE id_sensor = ?
+                AND id_departamento = ?
              FOR UPDATE`,
-            [sensorId]
+            [sensorId, departmentId]
         );
 
         if (rows.length === 0) {
@@ -85,13 +115,89 @@ exports.updateSensorStatus = async (sensorId, estado) => {
         await connection.execute(
             `UPDATE sensores
              SET estado = ?
-             WHERE id_sensor = ?`,
-            [estado, sensorId]
+             WHERE id_sensor = ?
+                AND id_departamento = ?`,
+            [estado, sensorId, departmentId]
         );
 
         await connection.commit();
         transactionStarted = false;
         return { id_sensor: sensorId, estado };
+    } catch (error) {
+        if (transactionStarted) {
+            await connection.rollback();
+        }
+        throw error;
+    } finally {
+        connection.release();
+    }
+};
+
+exports.reassignSensorOwner = async (
+    sensorId,
+    userId,
+    departmentId,
+    administratorId
+) => {
+    const connection = await db.getConnection();
+    let transactionStarted = false;
+
+    try {
+        await connection.beginTransaction();
+        transactionStarted = true;
+
+        const [sensorRows] = await connection.execute(
+            `SELECT id_sensor, codigo_sensor, estado, id_usuario
+             FROM sensores
+             WHERE id_sensor = ?
+                AND id_departamento = ?
+             FOR UPDATE`,
+            [sensorId, departmentId]
+        );
+
+        if (sensorRows.length === 0) {
+            await connection.rollback();
+            transactionStarted = false;
+            return null;
+        }
+
+        if (sensorRows[0].estado === 'PENDIENTE' || !sensorRows[0].codigo_sensor) {
+            await connection.rollback();
+            transactionStarted = false;
+            return { pending: true };
+        }
+
+        const [userRows] = await connection.execute(
+            `SELECT id_usuario
+             FROM usuarios
+             WHERE id_usuario = ?
+                AND id_departamento = ?
+                AND estado = 'ACTIVO'
+                AND (
+                    cargo = 0
+                    OR (cargo = 1 AND id_usuario = ?)
+                )
+             FOR UPDATE`,
+            [userId, departmentId, administratorId]
+        );
+
+        if (userRows.length === 0) {
+            await connection.rollback();
+            transactionStarted = false;
+            return { invalidUser: true };
+        }
+
+        await connection.execute(
+            `UPDATE sensores
+             SET id_usuario = ?
+             WHERE id_sensor = ?
+                AND id_departamento = ?`,
+            [userId, sensorId, departmentId]
+        );
+
+        await connection.commit();
+        transactionStarted = false;
+        return { id_sensor: sensorId, id_usuario: userId };
     } catch (error) {
         if (transactionStarted) {
             await connection.rollback();

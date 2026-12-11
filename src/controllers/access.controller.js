@@ -130,9 +130,7 @@ async function updateAccessEventStatus(req, res) {
 // Devuelve el historial reciente de eventos de acceso.
 async function getLogs(req, res) {
     try {
-        const result = await accessService.getAccessLogs(
-            req.user.id_departamento
-        );
+        const result = await accessService.getAccessLogs();
         return res.status(200).json(result);
     } catch (error) {
         console.error(error);

@@ -94,19 +94,22 @@ function handleDatabaseError(error, res, genericMessage) {
 }
 
 // Crea usuarios normales; el cargo administrativo no se acepta desde el body.
-async function createUser(req, res) {
+async function createUserWithDepartment(req, res, departmentFromSession) {
     const body = req.body || {};
     const { nombre, email, password } = body;
     const normalizedEmail = normalizeEmail(email);
-    const departmentId = parsePositiveInteger(body.id_departamento);
+    const allowedFields = departmentFromSession
+        ? ['nombre', 'email', 'password']
+        : ['id_departamento', 'nombre', 'email', 'password'];
+    const departmentId = parsePositiveInteger(
+        departmentFromSession ? req.user.id_departamento : body.id_departamento
+    );
 
     if (
-        Object.keys(body).some((field) =>
-            !['id_departamento', 'nombre', 'email', 'password'].includes(field)
-        )
+        Object.keys(body).some((field) => !allowedFields.includes(field))
     ) {
         return res.status(400).json({
-            message: 'Solo se permiten id_departamento, nombre, email y password'
+            message: `Solo se permiten ${allowedFields.join(', ')}`
         });
     }
 
@@ -135,6 +138,85 @@ async function createUser(req, res) {
         });
     } catch (error) {
         return handleDatabaseError(error, res, 'Error al crear el usuario');
+    }
+}
+
+async function createUser(req, res) {
+    return createUserWithDepartment(req, res, false);
+}
+
+async function createDepartmentResident(req, res) {
+    return createUserWithDepartment(req, res, true);
+}
+
+async function updateDepartmentResident(req, res) {
+    const userId = parseUserId(req.params.user_id);
+    const body = req.body || {};
+    const fields = Object.keys(body);
+
+    if (userId === null) {
+        return res.status(400).json({
+            message: 'user_id debe ser un entero positivo'
+        });
+    }
+
+    if (
+        fields.length === 0 ||
+        fields.some((field) => !['nombre', 'email', 'password'].includes(field))
+    ) {
+        return res.status(400).json({
+            message: 'Indica al menos uno de estos campos: nombre, email o password'
+        });
+    }
+
+    const changes = {};
+    if (Object.prototype.hasOwnProperty.call(body, 'nombre')) {
+        if (!validateName(body.nombre)) {
+            return res.status(400).json({
+                message: 'nombre debe contener entre 1 y 100 caracteres'
+            });
+        }
+        changes.nombre = body.nombre.trim();
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, 'email')) {
+        const email = normalizeEmail(body.email);
+        if (!email) {
+            return res.status(400).json({
+                message: 'email debe tener un formato válido de hasta 150 caracteres'
+            });
+        }
+        changes.email = email;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, 'password')) {
+        if (!isValidPassword(body.password)) {
+            return res.status(400).json({
+                message: 'password debe tener entre 8 y 72 bytes'
+            });
+        }
+        changes.password = body.password;
+    }
+
+    try {
+        const resident = await usersService.updateDepartmentResident(
+            userId,
+            req.user.id_departamento,
+            changes
+        );
+
+        if (!resident) {
+            return res.status(404).json({
+                message: 'No se encontró un residente modificable en tu departamento'
+            });
+        }
+
+        return res.status(200).json({
+            message: 'Residente actualizado correctamente',
+            data: resident
+        });
+    } catch (error) {
+        return handleDatabaseError(error, res, 'Error al actualizar el residente');
     }
 }
 
@@ -232,6 +314,54 @@ async function updateUser(req, res) {
     }
 }
 
+async function updateUserStatus(req, res) {
+    const userId = parseUserId(req.params.user_id);
+    const body = req.body || {};
+
+    if (userId === null) {
+        return res.status(400).json({
+            message: 'user_id debe ser un entero positivo'
+        });
+    }
+
+    if (
+        Object.keys(body).length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(body, 'estado') ||
+        !allowedStates.includes(body.estado)
+    ) {
+        return res.status(400).json({
+            message: 'estado debe ser ACTIVO, INACTIVO o BLOQUEADO'
+        });
+    }
+
+    try {
+        const user = await usersService.updateUserStatus(
+            userId,
+            req.user.id_departamento,
+            body.estado
+        );
+
+        if (user && user.protectedAdmin) {
+            return res.status(403).json({
+                message: 'No está permitido cambiar el estado de un administrador'
+            });
+        }
+
+        if (!user) {
+            return res.status(404).json({
+                message: 'No se encontró el usuario en tu departamento'
+            });
+        }
+
+        return res.status(200).json({
+            message: 'Estado del usuario actualizado',
+            data: user
+        });
+    } catch (error) {
+        return handleDatabaseError(error, res, 'Error al actualizar el estado del usuario');
+    }
+}
+
 // La baja es lógica para conservar sensores relacionados e historial de eventos.
 async function deleteUser(req, res) {
     const userId = parseUserId(req.params.user_id);
@@ -260,4 +390,43 @@ async function deleteUser(req, res) {
     }
 }
 
-module.exports = { listUsers, createUser, updateUser, deleteUser };
+async function deleteDepartmentResident(req, res) {
+    const userId = parseUserId(req.params.user_id);
+
+    if (userId === null) {
+        return res.status(400).json({
+            message: 'user_id debe ser un entero positivo'
+        });
+    }
+
+    try {
+        const resident = await usersService.deactivateDepartmentResident(
+            userId,
+            req.user.id_departamento
+        );
+
+        if (!resident) {
+            return res.status(404).json({
+                message: 'No se encontró un residente eliminable en tu departamento'
+            });
+        }
+
+        return res.status(200).json({
+            message: 'Residente dado de baja; sus credenciales activas también fueron desactivadas',
+            data: resident
+        });
+    } catch (error) {
+        return handleDatabaseError(error, res, 'Error al dar de baja al residente');
+    }
+}
+
+module.exports = {
+    listUsers,
+    createUser,
+    createDepartmentResident,
+    updateDepartmentResident,
+    updateUser,
+    updateUserStatus,
+    deleteUser,
+    deleteDepartmentResident
+};
