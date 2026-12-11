@@ -3,7 +3,26 @@ const usersService = require('../services/users.service');
 // Mantiene los valores permitidos alineados con los ENUM y campos del esquema.
 const allowedStates = ['ACTIVO', 'INACTIVO', 'BLOQUEADO'];
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const allowedUpdateFields = ['nombre', 'email', 'password', 'estado'];
+const allowedUpdateFields = ['id_departamento', 'nombre', 'email', 'password', 'estado'];
+
+async function listUsers(req, res) {
+    try {
+        const users = await usersService.findUsersByDepartment(
+            req.user.id_departamento
+        );
+
+        return res.status(200).json({
+            success: true,
+            data: users
+        });
+    } catch (error) {
+        console.error(error);
+        return res.status(500).json({
+            success: false,
+            message: 'Error al consultar los usuarios del departamento'
+        });
+    }
+}
 
 // Rechaza IDs inválidos antes de enviar consultas a la base de datos.
 function parseUserId(value) {
@@ -13,6 +32,20 @@ function parseUserId(value) {
 
     const userId = Number(value);
     return Number.isSafeInteger(userId) ? userId : null;
+}
+
+function parsePositiveInteger(value) {
+    if (
+        typeof value !== 'number' &&
+        (typeof value !== 'string' || !/^[1-9]\d*$/.test(value))
+    ) {
+        return null;
+    }
+
+    const parsedValue = Number(value);
+    return Number.isSafeInteger(parsedValue) && parsedValue > 0
+        ? parsedValue
+        : null;
 }
 
 function validateName(value) {
@@ -49,6 +82,12 @@ function handleDatabaseError(error, res, genericMessage) {
         });
     }
 
+    if (error.code === 'ER_NO_REFERENCED_ROW_2' || error.errno === 1452) {
+        return res.status(404).json({
+            message: 'No existe el departamento indicado'
+        });
+    }
+
     return res.status(500).json({
         message: genericMessage
     });
@@ -59,25 +98,32 @@ async function createUser(req, res) {
     const body = req.body || {};
     const { nombre, email, password } = body;
     const normalizedEmail = normalizeEmail(email);
+    const departmentId = parsePositiveInteger(body.id_departamento);
 
     if (
         Object.keys(body).some((field) =>
-            !['nombre', 'email', 'password'].includes(field)
+            !['id_departamento', 'nombre', 'email', 'password'].includes(field)
         )
     ) {
         return res.status(400).json({
-            message: 'Solo se permiten nombre, email y password'
+            message: 'Solo se permiten id_departamento, nombre, email y password'
         });
     }
 
-    if (!validateName(nombre) || !normalizedEmail || !isValidPassword(password)) {
+    if (
+        departmentId === null ||
+        !validateName(nombre) ||
+        !normalizedEmail ||
+        !isValidPassword(password)
+    ) {
         return res.status(400).json({
-            message: 'nombre, email válido y password de al menos 8 caracteres son requeridos'
+            message: 'id_departamento, nombre, email válido y password de al menos 8 caracteres son requeridos'
         });
     }
 
     try {
         const user = await usersService.createUser({
+            id_departamento: departmentId,
             nombre: nombre.trim(),
             email: normalizedEmail,
             password
@@ -109,11 +155,21 @@ async function updateUser(req, res) {
         fields.some((field) => !allowedUpdateFields.includes(field))
     ) {
         return res.status(400).json({
-            message: 'Indica al menos un campo permitido: nombre, email, password o estado'
+            message: 'Indica al menos un campo permitido: id_departamento, nombre, email, password o estado'
         });
     }
 
     const normalizedChanges = {};
+
+    if (Object.prototype.hasOwnProperty.call(changes, 'id_departamento')) {
+        const departmentId = parsePositiveInteger(changes.id_departamento);
+        if (departmentId === null) {
+            return res.status(400).json({
+                message: 'id_departamento debe ser un entero positivo'
+            });
+        }
+        normalizedChanges.id_departamento = departmentId;
+    }
 
     if (Object.prototype.hasOwnProperty.call(changes, 'nombre')) {
         if (!validateName(changes.nombre)) {
@@ -154,6 +210,12 @@ async function updateUser(req, res) {
 
     try {
         const user = await usersService.updateUser(userId, normalizedChanges);
+
+        if (user && user.departmentConflict) {
+            return res.status(409).json({
+                message: 'No se puede cambiar el departamento mientras tenga sensores asociados a otro departamento'
+            });
+        }
 
         if (!user) {
             return res.status(404).json({
@@ -198,4 +260,4 @@ async function deleteUser(req, res) {
     }
 }
 
-module.exports = { createUser, updateUser, deleteUser };
+module.exports = { listUsers, createUser, updateUser, deleteUser };

@@ -21,6 +21,7 @@ ENV/
 .virtualenv/
 __pycache__/
 *.py[cod]
+test/
 
 # Archivos temporales, respaldos de editores y temporales de oficina.
 *.tmp

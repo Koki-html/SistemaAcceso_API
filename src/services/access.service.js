@@ -158,7 +158,7 @@ exports.updateAccessEventStatus = async (event_id, resultado) => {
 };
 
 // Devuelve los 100 eventos más recientes, incluyendo el usuario asociado al sensor.
-exports.getAccessLogs = async () => {
+exports.getAccessLogs = async (departmentId) => {
     const [rows] = await db.execute(
         `SELECT
             e.id_evento,
@@ -173,9 +173,37 @@ exports.getAccessLogs = async () => {
             ON s.id_sensor = e.id_sensor
          LEFT JOIN usuarios AS u
             ON u.id_usuario = s.id_usuario
+         WHERE s.id_departamento = ?
          ORDER BY e.fecha_hora DESC, e.id_evento DESC
-         LIMIT 100`
+         LIMIT 100`,
+        [departmentId]
     );
 
     return rows;
+};
+
+// Consulta la última posición reportada para la barrera única del condominio.
+exports.getBarrierStatus = async () => {
+    const [rows] = await db.execute(
+        `SELECT id_barrera, estado, actualizado_en
+         FROM estado_barrera
+         WHERE id_barrera = ?`,
+        [1]
+    );
+
+    return rows[0] || null;
+};
+
+// Guarda cada reporte del NodeMCU y actualiza su marca de tiempo.
+exports.updateBarrierStatus = async (estado) => {
+    await db.execute(
+        `INSERT INTO estado_barrera (id_barrera, estado, actualizado_en)
+         VALUES (?, ?, CURRENT_TIMESTAMP)
+         ON DUPLICATE KEY UPDATE
+            estado = VALUES(estado),
+            actualizado_en = CURRENT_TIMESTAMP`,
+        [1, estado]
+    );
+
+    return exports.getBarrierStatus();
 };

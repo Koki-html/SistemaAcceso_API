@@ -1,11 +1,35 @@
 const db = require('../config/database');
 
+exports.findSensorsByDepartment = async (departmentId) => {
+    const [rows] = await db.execute(
+        `SELECT
+            s.id_sensor,
+            s.codigo_sensor,
+            s.id_usuario,
+            s.estado,
+            s.id_departamento,
+            s.tipo,
+            s.fecha_alta,
+            s.fecha_baja,
+            u.nombre AS usuario
+         FROM sensores AS s
+         LEFT JOIN usuarios AS u
+            ON u.id_usuario = s.id_usuario
+         WHERE s.id_departamento = ?
+         ORDER BY s.fecha_alta DESC, s.id_sensor DESC`,
+        [departmentId]
+    );
+
+    return rows;
+};
+
 // 1. Verificar si una credencial esta pendiente de registro
 exports.verifyPendingRegistration = async () => {
 
     const [rows] = await db.execute(
         `SELECT
             id_sensor,
+            id_usuario,
             estado
          FROM sensores
          WHERE estado = ?
@@ -16,11 +40,16 @@ exports.verifyPendingRegistration = async () => {
     return rows[0] || null;
 };
 
-// 2. Registrar una nueva credencial
-exports.registerNewCredential = async (uid, id_sensor) => {
+// 2. Registrar una credencial y asociarla al usuario indicado.
+exports.registerNewCredential = async (uid, id_sensor, id_usuario) => {
     const [result] = await db.execute(
-        'UPDATE sensores SET codigo_sensor = ?, estado = ? WHERE id_sensor = ? AND estado = ?',
-        [uid, 'ACTIVO', id_sensor, 'PENDIENTE']
+        `UPDATE sensores AS s
+         INNER JOIN usuarios AS u
+            ON u.id_usuario = ?
+            AND u.id_departamento = s.id_departamento
+         SET s.codigo_sensor = ?, s.estado = ?, s.id_usuario = u.id_usuario
+         WHERE s.id_sensor = ? AND s.estado = ?`,
+        [id_usuario, uid, 'ACTIVO', id_sensor, 'PENDIENTE']
     );
     return result;
 };

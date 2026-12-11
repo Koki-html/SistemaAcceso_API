@@ -4,6 +4,7 @@ const db = require('../config/database');
 // Lista explícita de campos de respuesta; nunca se incluye password_hash.
 const publicUserFields = `
     id_usuario,
+    id_departamento,
     nombre,
     email,
     estado,
@@ -11,14 +12,27 @@ const publicUserFields = `
     fecha_creacion
 `;
 
-exports.createUser = async ({ nombre, email, password }) => {
+exports.findUsersByDepartment = async (departmentId) => {
+    const [rows] = await db.execute(
+        `SELECT ${publicUserFields}
+         FROM usuarios
+         WHERE id_departamento = ?
+         ORDER BY nombre ASC, id_usuario ASC`,
+        [departmentId]
+    );
+
+    return rows;
+};
+
+exports.createUser = async ({ nombre, email, password, id_departamento }) => {
     // Guarda únicamente el hash y asigna el cargo básico por defecto.
     const passwordHash = await bcrypt.hash(password, 12);
 
     const [result] = await db.execute(
-        `INSERT INTO usuarios (nombre, email, password_hash, cargo, estado)
-         VALUES (?, ?, ?, 0, 'ACTIVO')`,
-        [nombre, email, passwordHash]
+        `INSERT INTO usuarios
+            (id_departamento, nombre, email, password_hash, cargo, estado)
+         VALUES (?, ?, ?, ?, 0, 'ACTIVO')`,
+        [id_departamento, nombre, email, passwordHash]
     );
 
     const [rows] = await db.execute(
@@ -34,6 +48,37 @@ exports.createUser = async ({ nombre, email, password }) => {
 exports.updateUser = async (userId, changes) => {
     const assignments = [];
     const values = [];
+
+    if (Object.prototype.hasOwnProperty.call(changes, 'id_departamento')) {
+        const [userRows] = await db.execute(
+            `SELECT id_departamento
+             FROM usuarios
+             WHERE id_usuario = ?`,
+            [userId]
+        );
+
+        if (userRows.length === 0) {
+            return null;
+        }
+
+        if (Number(userRows[0].id_departamento) !== changes.id_departamento) {
+            const [sensorRows] = await db.execute(
+                `SELECT id_sensor
+                 FROM sensores
+                 WHERE id_usuario = ?
+                    AND id_departamento <> ?
+                 LIMIT 1`,
+                [userId, changes.id_departamento]
+            );
+
+            if (sensorRows.length > 0) {
+                return { departmentConflict: true };
+            }
+        }
+
+        assignments.push('id_departamento = ?');
+        values.push(changes.id_departamento);
+    }
 
     // Las columnas de SQL son constantes; los valores siempre se parametrizan.
     if (Object.prototype.hasOwnProperty.call(changes, 'nombre')) {

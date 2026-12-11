@@ -1,6 +1,7 @@
 
 -- ==========================================
--- BASE DE DATOS: SISTEMA DE ACCESO IoT
+-- MODELO BASE Y DATOS DE EJEMPLO: SISTEMA DE ACCESO IoT
+-- Ejecutar en una instalacion nueva o despues de recrear la base.
 -- ==========================================
 
 CREATE DATABASE IF NOT EXISTS sistema_acceso
@@ -27,6 +28,7 @@ CREATE TABLE departamentos (
 
 CREATE TABLE usuarios (
     id_usuario INT AUTO_INCREMENT PRIMARY KEY,
+    id_departamento INT NOT NULL,
     nombre VARCHAR(100) NOT NULL,
     email VARCHAR(150) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -38,7 +40,13 @@ CREATE TABLE usuarios (
     ) NOT NULL DEFAULT 'ACTIVO',
     cargo int NOT NULL DEFAULT 0 COMMENT '0: Residente, 1: Administrador',
 
-    fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_usuario_departamento
+        FOREIGN KEY (id_departamento)
+        REFERENCES departamentos(id_departamento)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
 );
 
 
@@ -111,6 +119,17 @@ CREATE TABLE eventos_acceso (
         ON DELETE SET NULL
 );
 
+-- Conserva el último estado reportado para la barrera del condominio.
+CREATE TABLE estado_barrera (
+    id_barrera TINYINT UNSIGNED PRIMARY KEY,
+    estado ENUM(
+        'DESCONOCIDA',
+        'LEVANTADA',
+        'BAJADA'
+    ) NOT NULL DEFAULT 'DESCONOCIDA',
+    actualizado_en TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 
 -- ==========================================
 -- ÍNDICES ADICIONALES
@@ -133,13 +152,17 @@ ON eventos_acceso(id_sensor);
 
 SHOW TABLES;
 
+-- Inicializa el estado hasta que el NodeMCU reporte una posición.
+INSERT INTO estado_barrera (id_barrera, estado)
+VALUES (1, 'DESCONOCIDA');
+
 -- ==========================================
 -- 1. CREAR DEPARTAMENTO DE PRUEBA
 -- ==========================================
 
 INSERT INTO departamentos (
     numero,
-    torre,
+    torre
 ) VALUES (
     '101',
     'Torre A'
@@ -153,15 +176,17 @@ SET @departamento = LAST_INSERT_ID();
 -- ==========================================
 
 INSERT INTO usuarios (
+    id_departamento,
     nombre,
     email,
     password_hash,
     estado,
     cargo
 ) VALUES (
-    'Usuario Activo',
-    'activo@prueba.cl',
-    'HASH_DE_PRUEBA_ACTIVO',
+    @departamento,
+    'Administrador de prueba',
+    'admin@prueba.cl',
+    '$2b$12$4CME1klwvBGCQULYgs8kae1i9SNuKnKpZLszCwizNf.rt29oM0QUq',
     'ACTIVO',
     1
 );
@@ -169,14 +194,34 @@ INSERT INTO usuarios (
 SET @usuario_activo = LAST_INSERT_ID();
 
 INSERT INTO usuarios (
+    id_departamento,
+    nombre,
+    email,
+    password_hash,
+    estado,
+    cargo
+) VALUES (
+    @departamento,
+    'Operador de prueba',
+    'operador@prueba.cl',
+    '$2b$12$xJWh30lOtTsqUPveGZOBnec5ZftDBgRHoxN89jv4BFTioYnXPNXli',
+    'ACTIVO',
+    0
+);
+
+SET @usuario_operador = LAST_INSERT_ID();
+
+INSERT INTO usuarios (
+    id_departamento,
     nombre,
     email,
     password_hash,
     estado
 ) VALUES (
+    @departamento,
     'Usuario Bloqueado',
     'bloqueado@prueba.cl',
-    'HASH_DE_PRUEBA_BLOQUEADO',
+    '$2b$12$OsJfvbmeEcGgwSXysXyJJeG.oAowF/6dRO.NofQZ56LLkcW4s6Bs.',
     'BLOQUEADO'
 );
 
@@ -204,6 +249,22 @@ INSERT INTO sensores (
 );
 
 SET @sensor_activo = LAST_INSERT_ID();
+
+INSERT INTO sensores (
+    id_usuario,
+    estado,
+    id_departamento,
+    tipo,
+    fecha_alta
+) VALUES (
+    @usuario_operador,
+    'ACTIVO',
+    @departamento,
+    'LLAVERO',
+    NOW()
+);
+
+SET @sensor_operador = LAST_INSERT_ID();
 
 INSERT INTO sensores (
     id_usuario,
